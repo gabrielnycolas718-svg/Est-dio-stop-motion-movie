@@ -1,0 +1,413 @@
+```html
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Estúdio Stop Motion</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f1115;
+      color: #f3f4f6;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    header {
+      background: #181b22;
+      padding: 10px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #2a2f3d;
+    }
+    header h1 { font-size: 16px; font-weight: 700; color: #f97316; display: flex; align-items: center; gap: 6px; }
+    .badge { background: #262b38; padding: 4px 8px; border-radius: 6px; font-size: 12px; color: #9ca3af; }
+    #stage {
+      position: relative;
+      flex: 1;
+      background: #000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    video, #onionCanvas, #previewCanvas {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    #onionCanvas { pointer-events: none; opacity: 0.35; }
+    #previewCanvas { display: none; background: #000; z-index: 5; }
+    #gridOverlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: none;
+      background-image:
+        linear-gradient(to right, rgba(255,255,255,0.2) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255,255,255,0.2) 1px, transparent 1px);
+      background-size: 33.33% 33.33%;
+      z-index: 4;
+    }
+    .toolbar {
+      background: #181b22;
+      padding: 8px 12px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      border-top: 1px solid #2a2f3d;
+    }
+    button {
+      background: #262b38;
+      color: #f3f4f6;
+      border: 1px solid #353c4e;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    button.active { background: #f97316; border-color: #f97316; color: #fff; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .controls {
+      background: #14171d;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-around;
+      border-top: 1px solid #2a2f3d;
+    }
+    #captureBtn {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      background: #ef4444;
+      border: 4px solid #fff;
+      box-shadow: 0 0 15px rgba(239, 68, 68, 0.5);
+    }
+    #captureBtn:active { transform: scale(0.92); }
+    .timeline {
+      background: #0f1115;
+      height: 76px;
+      padding: 8px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      align-items: center;
+      border-top: 1px solid #2a2f3d;
+    }
+    .thumb {
+      position: relative;
+      height: 58px;
+      aspect-ratio: 16/9;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 2px solid #2a2f3d;
+      flex-shrink: 0;
+    }
+    .thumb.selected { border-color: #f97316; }
+    .thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .thumb span {
+      position: absolute;
+      bottom: 2px;
+      left: 4px;
+      background: rgba(0,0,0,0.7);
+      font-size: 10px;
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+    .settings-row {
+      background: #181b22;
+      padding: 6px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #9ca3af;
+      border-top: 1px solid #2a2f3d;
+    }
+    input[type="range"] { width: 110px; accent-color: #f97316; }
+    #statusToast {
+      position: fixed;
+      top: 56px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(24, 27, 34, 0.95);
+      border: 1px solid #f97316;
+      padding: 8px 14px;
+      border-radius: 20px;
+      font-size: 12px;
+      z-index: 50;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>🎬 Estúdio Stop Motion</h1>
+    <span class="badge" id="frameCounter">0 quadros</span>
+  </header>
+
+  <div id="statusToast"></div>
+
+  <div id="stage">
+    <video id="camera" autoplay playsinline muted></video>
+    <canvas id="onionCanvas"></canvas>
+    <canvas id="previewCanvas"></canvas>
+    <div id="gridOverlay"></div>
+  </div>
+
+  <div class="settings-row">
+    <label>Velocidade: <strong id="fpsVal">8</strong> FPS</label>
+    <input type="range" id="fpsRange" min="1" max="24" value="8" />
+    <label>Casca de Cebola: <strong id="onionVal">35</strong>%</label>
+    <input type="range" id="onionRange" min="0" max="80" value="35" />
+  </div>
+
+  <div class="toolbar">
+    <button id="switchCamBtn">🔄 Câmera</button>
+    <button id="onionBtn" class="active">🧅 Cebola</button>
+    <button id="gridBtn">⊞ Grade</button>
+    <button id="dupBtn" disabled>📋 Duplicar</button>
+    <button id="delBtn" disabled>🗑️ Apagar</button>
+    <button id="exportBtn" disabled>💾 Baixar Vídeo</button>
+  </div>
+
+  <div class="controls">
+    <button id="playBtn" disabled>▶️ Reproduzir</button>
+    <button id="captureBtn" title="Capturar Quadro"></button>
+    <button id="clearBtn" disabled>🧹 Limpar Tudo</button>
+  </div>
+
+  <div class="timeline" id="timeline"></div>
+
+  <script>
+    const video = document.getElementById('camera');
+    const onionCanvas = document.getElementById('onionCanvas');
+    const onionCtx = onionCanvas.getContext('2d');
+    const previewCanvas = document.getElementById('previewCanvas');
+    const previewCtx = previewCanvas.getContext('2d');
+    const timeline = document.getElementById('timeline');
+    const frameCounter = document.getElementById('frameCounter');
+    const toast = document.getElementById('statusToast');
+
+    let frames = [];
+    let selectedIndex = -1;
+    let facingMode = 'environment';
+    let currentStream = null;
+    let onionEnabled = true;
+    let isPlaying = false;
+    let playTimer = null;
+    let fps = 8;
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.style.display = 'block';
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => toast.style.display = 'none', 2500);
+    }
+
+    async function startCamera() {
+      if (currentStream) {
+        currentStream.getTracks().forEach(t => t.stop());
+      }
+      try {
+        currentStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false
+        });
+        video.srcObject = currentStream;
+      } catch (err) {
+        showToast('Permita o acesso à câmera para gravar!');
+      }
+    }
+
+    function updateOnionSkin() {
+      onionCtx.clearRect(0, 0, onionCanvas.width, onionCanvas.height);
+      if (!onionEnabled || frames.length === 0) return;
+      const refFrame = selectedIndex >= 0 ? frames[selectedIndex] : frames[frames.length - 1];
+      const img = new Image();
+      img.onload = () => {
+        onionCanvas.width = img.width;
+        onionCanvas.height = img.height;
+        onionCtx.drawImage(img, 0, 0);
+      };
+      img.src = refFrame;
+    }
+
+    function renderTimeline() {
+      timeline.innerHTML = '';
+      frames.forEach((src, idx) => {
+        const div = document.createElement('div');
+        div.className = 'thumb' + (idx === selectedIndex ? ' selected' : '');
+        div.innerHTML = `<img src="${src}" /><span>#${idx + 1}</span>`;
+        div.onclick = () => {
+          selectedIndex = idx;
+          renderTimeline();
+          updateOnionSkin();
+        };
+        timeline.appendChild(div);
+      });
+      frameCounter.textContent = `${frames.length} quadro${frames.length === 1 ? '' : 's'}`;
+      const hasFrames = frames.length > 0;
+      document.getElementById('playBtn').disabled = !hasFrames;
+      document.getElementById('dupBtn').disabled = !hasFrames;
+      document.getElementById('delBtn').disabled = !hasFrames;
+      document.getElementById('exportBtn').disabled = !hasFrames;
+      document.getElementById('clearBtn').disabled = !hasFrames;
+    }
+
+    document.getElementById('captureBtn').onclick = () => {
+      if (isPlaying) stopPlayback();
+      if (!video.videoWidth) return showToast('Aguardando câmera...');
+      const c = document.createElement('canvas');
+      c.width = video.videoWidth;
+      c.height = video.videoHeight;
+      c.getContext('2d').drawImage(video, 0, 0);
+      const dataUrl = c.toDataURL('image/jpeg', 0.85);
+      frames.push(dataUrl);
+      selectedIndex = frames.length - 1;
+      renderTimeline();
+      updateOnionSkin();
+      timeline.scrollLeft = timeline.scrollWidth;
+    };
+
+    document.getElementById('switchCamBtn').onclick = () => {
+      facingMode = facingMode === 'environment' ? 'user' : 'environment';
+      startCamera();
+    };
+
+    document.getElementById('onionBtn').onclick = (e) => {
+      onionEnabled = !onionEnabled;
+      e.target.classList.toggle('active', onionEnabled);
+      updateOnionSkin();
+    };
+
+    document.getElementById('gridBtn').onclick = (e) => {
+      const grid = document.getElementById('gridOverlay');
+      const show = grid.style.display !== 'block';
+      grid.style.display = show ? 'block' : 'none';
+      e.target.classList.toggle('active', show);
+    };
+
+    document.getElementById('dupBtn').onclick = () => {
+      if (selectedIndex < 0) return;
+      frames.splice(selectedIndex + 1, 0, frames[selectedIndex]);
+      selectedIndex++;
+      renderTimeline();
+      updateOnionSkin();
+      showToast('Quadro duplicado!');
+    };
+
+    document.getElementById('delBtn').onclick = () => {
+      if (selectedIndex < 0) return;
+      frames.splice(selectedIndex, 1);
+      selectedIndex = Math.min(selectedIndex, frames.length - 1);
+      renderTimeline();
+      updateOnionSkin();
+    };
+
+    document.getElementById('clearBtn').onclick = () => {
+      if (isPlaying) stopPlayback();
+      frames = [];
+      selectedIndex = -1;
+      renderTimeline();
+      updateOnionSkin();
+    };
+
+    function stopPlayback() {
+      isPlaying = false;
+      clearInterval(playTimer);
+      previewCanvas.style.display = 'none';
+      document.getElementById('playBtn').textContent = '▶️ Reproduzir';
+    }
+
+    document.getElementById('playBtn').onclick = () => {
+      if (isPlaying) return stopPlayback();
+      if (frames.length === 0) return;
+      isPlaying = true;
+      document.getElementById('playBtn').textContent = '⏹️ Parar';
+      previewCanvas.style.display = 'block';
+      let i = 0;
+      const drawFrame = () => {
+        const img = new Image();
+        img.onload = () => {
+          previewCanvas.width = img.width;
+          previewCanvas.height = img.height;
+          previewCtx.drawImage(img, 0, 0);
+        };
+        img.src = frames[i];
+        i = (i + 1) % frames.length;
+      };
+      drawFrame();
+      playTimer = setInterval(drawFrame, 1000 / fps);
+    };
+
+    document.getElementById('fpsRange').oninput = (e) => {
+      fps = Number(e.target.value);
+      document.getElementById('fpsVal').textContent = fps;
+      if (isPlaying) {
+        stopPlayback();
+        document.getElementById('playBtn').click();
+      }
+    };
+
+    document.getElementById('onionRange').oninput = (e) => {
+      const val = Number(e.target.value);
+      document.getElementById('onionVal').textContent = val;
+      onionCanvas.style.opacity = val / 100;
+    };
+
+    document.getElementById('exportBtn').onclick = async () => {
+      if (frames.length === 0) return;
+      showToast('Renderizando vídeo...');
+      const firstImg = new Image();
+      firstImg.src = frames[0];
+      await new Promise(r => firstImg.onload = r);
+
+      const exportCanvas = document.createElement('canvas');
+      exportCanvas.width = firstImg.width;
+      exportCanvas.height = firstImg.height;
+      const ctx = exportCanvas.getContext('2d');
+
+      const stream = exportCanvas.captureStream(fps);
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' });
+      const chunks = [];
+      recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'stop-motion.webm';
+        a.click();
+        showToast('Vídeo salvo!');
+      };
+
+      recorder.start();
+      for (const src of frames) {
+        const img = new Image();
+        img.src = src;
+        await new Promise(r => img.onload = r);
+        ctx.drawImage(img, 0, 0);
+        await new Promise(r => setTimeout(r, 1000 / fps));
+      }
+      recorder.stop();
+    };
+
+    startCamera();
+  </script>
+</body>
+</html>
+
+```
+  
